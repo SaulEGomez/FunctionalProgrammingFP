@@ -1,20 +1,21 @@
 -- =====================================================================
--- Agenda.hs  (Person B)
+-- Agenda.hs  (PERSON B, phase 1)
 -- ---------------------------------------------------------------------
 -- Events, descriptors and agendas, and the functions that work on them:
+--   1  types EventType, Descriptor, Event, Agenda (event part)
 --   2  Show of events (descriptors in the order of the brief)
 --   5  listAgenda
 --   6  searchEvents
 --   7  deleteEvents
 --   14 searchEventsIO
 -- plus the accessors, `matches`, a text parser for descriptors and
--- `conflicts`, which Person A uses in tasks 8 and 12.
+-- `conflicts`, which Person A uses in tasks 8, 11 and 12.
+-- Phase 2 of both persons is in Scheduling.hs.
 --
--- Constraints of the brief respected here: no `error`, no `let ... in`.
+-- Rules of the brief: no `error`, no `let ... in`.
 -- All instances are written by hand (no `deriving`).
 --
--- Date, Time and Repetition come from Person A's Tiempo.hs. Until the
--- real file exists, compile with the stub:   ghci -istubs Agenda.hs
+-- Date, Time and Repetition come from Person A's Tiempo.hs.
 -- =====================================================================
 module Agenda where
 
@@ -69,7 +70,7 @@ instance Eq Descriptor where
   When a         == When b         = a == b
   Timing a       == Timing b       = a == b
   Participants a == Participants b = a == b
-  Repetitions a  == Repetitions b  = sameRepetition a b
+  Repetitions a  == Repetitions b  = a == b
   _              == _              = False
 
 instance Show Descriptor where
@@ -117,15 +118,6 @@ instance Eq Agenda where
 instance Show Agenda where
   show (Agenda o es) = "Agenda of " ++ o ++ " (" ++ show (length es) ++ " events)"
                        ++ concatMap (\e -> "\n\n" ++ show e) (listAgenda (Agenda o es))
-
--- | Repetitions are equal when they have the same frequency and the same
---   last date. (Uses A's constructors.)
-sameRepetition :: Repetition -> Repetition -> Bool
-sameRepetition Punctual       Punctual       = True
-sameRepetition (Daily a)      (Daily b)      = a == b
-sameRepetition (Weekly a)     (Weekly b)     = a == b
-sameRepetition (WorkingDay a) (WorkingDay b) = a == b
-sameRepetition _              _              = False
 
 -- =====================================================================
 -- 3. ACCESSORS
@@ -209,7 +201,7 @@ repMatches :: Repetition -> Repetition -> Bool
 repMatches Punctual       Punctual       = True
 repMatches (Daily q)      (Daily d)      = anyDate q d
 repMatches (Weekly q)     (Weekly d)     = anyDate q d
-repMatches (WorkingDay q) (WorkingDay d) = anyDate q d
+repMatches (WorkingDays q) (WorkingDays d) = anyDate q d
 repMatches _              _              = False
 
 -- | InvalidDate in a query means "any date".
@@ -358,26 +350,25 @@ parseType s
   where
     l = lower s
 
--- | "d/m/y". The working-day flag is computed with A's isWorkingDate.
---   (Uses A's Date constructor.)
+-- | "d/m/y". Built with A's mkDate, which checks that the day exists in
+--   that month and computes the working-day indicator. Dates that do not
+--   exist (e.g. 30/2/2026) are rejected.
 parseDate :: String -> Maybe Date
 parseDate s = build (map trim (splitOn '/' s))
   where
     build [d, m, y] = maybeBind (parseNat d) (\dd ->
                       maybeBind (parseMonth m) (\mm ->
                       maybeBind (parseNat y) (\yy ->
-                      if dd >= 1 && dd <= 31
-                        then Just (withFlag (Date (dd, mm, yy) False))
-                        else Nothing)))
+                      valid (mkDate dd mm yy))))
     build _ = Nothing
-    withFlag (Date dmy _) = Date dmy (isWorkingDate (Date dmy False) holidays jan1)
-    withFlag InvalidDate  = InvalidDate
+    valid InvalidDate = Nothing
+    valid date        = Just date
 
 -- | Month by number (1..12) or by name (english, case-insensitive).
 parseMonth :: String -> Maybe Month
 parseMonth s = maybeOr (maybeBind (parseNat s) byNum) (lookup (lower s) names)
   where
-    byNum n = if n >= 1 && n <= 12 then Just (snd (names !! (n - 1))) else Nothing
+    byNum n = monthFromNum n
     names = [ ("january", January), ("february", February), ("march", March)
             , ("april", April), ("may", May), ("june", June), ("july", July)
             , ("august", August), ("september", September), ("october", October)
@@ -406,8 +397,8 @@ parseInterval s = check (splitOn '-' s)
 --   (Uses A's Repetition constructors.)
 parseRep :: [String] -> Maybe Repetition
 parseRep ["punctual"]            = Just Punctual
-parseRep ("working" : "day" : r) = withEnd WorkingDay r
-parseRep ("workingday" : r)      = withEnd WorkingDay r
+parseRep ("working" : "day" : r) = withEnd WorkingDays r
+parseRep ("workingday" : r)      = withEnd WorkingDays r
 parseRep ("daily" : r)           = withEnd Daily r
 parseRep ("weekly" : r)          = withEnd Weekly r
 parseRep _                       = Nothing
@@ -429,7 +420,6 @@ searchEventsIO :: Agenda -> IO ()
 searchEventsIO ag = do
   putStrLn "Enter descriptors separated by ';' (e.g. type: work; with: Ana; start: 10:00)"
   putStrLn "Keys: desc, type, date, start, end, duration, time, with, repeat"
-  putStr "> "
   txt <- getLine
   answer (parseDescriptors txt)
   where
