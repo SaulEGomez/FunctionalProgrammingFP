@@ -746,7 +746,7 @@ asPunctual (Event descriptors) = Event (Repeat Punctual : [d | d <- descriptors,
 -- for events that have repetition, we not only check the first occurrence, we also check the rest of the occurrences and see if they fit in the agenda.
 -- If the event has no time we can't know how long it is, so there are none
 freeSlots :: Event -> Agenda -> Date -> Date -> [(Date, Time)]
-freeSlots e agenda date1 date2 = [slot | slot <- options (getTime e), not (conflicts (placeEvent slot e) agenda)]
+freeSlots e agenda date1 date2 = [slot | slot <- options (getTime e), wellFormed (placeEvent slot e), not (conflicts (placeEvent slot e) agenda)]
   where
     options (Just t) = candidates t date1 date2
     options Nothing  = []
