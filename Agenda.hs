@@ -10,6 +10,7 @@
 --   ghci> createAgendaIO              -- task 13
 --   ghci> searchEventsIO agenda       -- task 14, on the test agenda
 --   ghci> listAgenda agenda           -- any other function can be called too
+--   ghci> and checks                  -- the full example at the end (two agendas), True if all works
 --
 -- The lines marked "-- Test:" are the tests of the notebook; copy one after
 -- "ghci>" to run it.
@@ -1123,3 +1124,106 @@ createAgendaIO = do
   putStrLn "Create a new agenda."
   name <- askText "Name of the owner:"
   addEvents (Agenda (Person name) [])
+
+-- ============================================================
+-- 10. Full example: two complete agendas
+-- ============================================================
+-- Pedro's and Saul's week from 19 to 23 July 2027 (Monday to Friday),
+-- with every type, repetition and kind of time, to try all the tasks together
+
+-- Pedro's events
+fpClass :: Event -- every Monday 9:00 to 11:00 until the end of July
+fpClass = Event [ Descript (Description "FP class"), Type Work, When (mkDate 19 July 2027)
+                , At (Time (Just (9, 0)) (Just (11, 0)) Nothing), With (Participants pedro []), Repeat (Weekly (mkDate 31 July 2027)) ]
+
+standup :: Event -- working days at 8:30, 15 minutes
+standup = Event [ Descript (Description "Standup"), Type Work, When (mkDate 19 July 2027)
+                , At (Time (Just (8, 30)) (Just (8, 45)) (Just 15)), With (Participants pedro []), Repeat (WorkingDays (mkDate 23 July 2027)) ]
+
+dentist :: Event -- start and duration, the end is completed
+dentist = Event [ Descript (Description "Dentist"), Type Doctors, When (mkDate 20 July 2027)
+                , At (Time (Just (17, 0)) (Just (17, 45)) (Just 45)), With (Participants pedro []), Repeat Punctual ]
+
+dinner :: Event -- shared with Saul, Pedro is the owner in his agenda
+dinner = Event [ Descript (Description "Dinner"), Type Private, When (mkDate 23 July 2027)
+               , At (Time (Just (21, 0)) (Just (23, 0)) Nothing), With (Participants pedro [saul]), Repeat Punctual ]
+
+reading :: Event -- not scheduled yet, only a duration
+reading = Event [ Descript (Description "Reading"), Type Private
+                , At (Time Nothing Nothing (Just 30)), With (Participants pedro []), Repeat Punctual ]
+
+pedroAgenda :: Agenda
+pedroAgenda = Agenda pedro [fpClass, standup, dentist, dinner, reading]
+
+-- Saul's events
+lab :: Event -- every day from Monday to Wednesday, 9:00 to 12:00
+lab = Event [ Descript (Description "Lab"), Type Work, When (mkDate 19 July 2027)
+            , At (Time (Just (9, 0)) (Just (12, 0)) Nothing), With (Participants saul []), Repeat (Daily (mkDate 21 July 2027)) ]
+
+physio :: Event
+physio = Event [ Descript (Description "Physio"), Type Doctors, When (mkDate 21 July 2027)
+               , At (Time (Just (16, 0)) (Just (17, 0)) (Just 60)), With (Participants saul []), Repeat Punctual ]
+
+football :: Event -- Thursdays 19:00 to 21:00
+football = Event [ Descript (Description "Football"), Type Private, When (mkDate 22 July 2027)
+                 , At (Time (Just (19, 0)) (Just (21, 0)) Nothing), With (Participants saul []), Repeat (Weekly (mkDate 29 July 2027)) ]
+
+dinnerSaul :: Event -- the same dinner, but in Saul's agenda he is the owner
+dinnerSaul = Event [ Descript (Description "Dinner"), Type Private, When (mkDate 23 July 2027)
+                   , At (Time (Just (21, 0)) (Just (23, 0)) Nothing), With (Participants saul [pedro]), Repeat Punctual ]
+
+saulAgenda :: Agenda
+saulAgenda = Agenda saul [lab, physio, football, dinnerSaul]
+
+-- events to add or schedule
+review :: Event -- Tuesday 10:00, an hour. Doesn't overlap anything of Pedro
+review = Event [ Descript (Description "Code review"), Type Work, When (mkDate 20 July 2027)
+               , At (Time (Just (10, 0)) Nothing (Just 60)), With (Participants pedro []), Repeat Punctual ]
+
+clash :: Event -- Monday 10:00, overlaps the FP class
+clash = Event [ Descript (Description "Clash"), Type Work, When (mkDate 19 July 2027)
+              , At (Time (Just (10, 0)) Nothing (Just 30)), With (Participants pedro []), Repeat Punctual ]
+
+sync :: Event -- 10:00 to 11:00 with both of them, no date: scheduleSharedEvent looks for a day
+sync = Event [ Descript (Description "Sync"), Type Work
+             , At (Time (Just (10, 0)) (Just (11, 0)) Nothing), With (Participants pedro [saul]), Repeat Punctual ]
+
+swim :: Event -- 8:00 to 9:00 every day from Monday to Friday
+swim = Event [ Descript (Description "Swim"), Type Private, When (mkDate 19 July 2027)
+             , At (Time (Just (8, 0)) (Just (9, 0)) Nothing), With (Participants pedro []), Repeat (Daily (mkDate 23 July 2027)) ]
+
+-- Test: pedroAgenda                                              -- the whole agenda
+-- Test: listAgenda pedroAgenda                                   -- task 5, by date and time, Reading at the end
+-- Test: listAgenda saulAgenda
+-- Test: searchEvents [Type Work] pedroAgenda                     -- task 6, FP class and Standup
+-- Test: searchEvents [With (Participants saul [])] pedroAgenda   -- the dinner
+-- Test: deleteEvents [Type Doctors] saulAgenda                   -- task 7, without the physio
+-- Test: insert review pedroAgenda                                -- task 8, added with its end (11:00)
+-- Test: insert clash pedroAgenda == Just pedroAgenda             -- True, overlaps the class
+-- Test: insert reading pedroAgenda == Nothing                    -- True, it has no date
+-- Test: scheduleEvent reading pedroAgenda (mkDate 20 July 2027) (mkDate 20 July 2027)                  -- task 10, Reading on 20 July at 00:00
+-- Test: scheduleRepeatedEvent swim pedroAgenda (mkDate 19 July 2027) (mkDate 19 July 2027) == pedroAgenda   -- True, the standup at 8:30 clashes
+-- Test: scheduleSharedEvent sync [pedroAgenda, saulAgenda] (mkDate 19 July 2027) (mkDate 23 July 2027)    -- task 12, Sync on 22 July in both (Mon Pedro has class, Mon-Wed Saul has lab)
+
+-- all the checks above in one: it has to give True
+checks :: [Bool]
+checks =
+  [ length (listAgenda pedroAgenda) == 5
+  , descText (last (listAgenda pedroAgenda)) == "Reading"                       -- unscheduled goes last
+  , searchEvents [Type Work] pedroAgenda == [fpClass, standup]
+  , searchEvents [With (Participants saul [])] pedroAgenda == [dinner]
+  , deleteEvents [Type Doctors] saulAgenda == Agenda saul [lab, football, dinnerSaul]
+  , insert review pedroAgenda == Just (Agenda pedro [fpClass, standup, dentist, dinner, reading, completeTime review])
+  , insert clash pedroAgenda == Just pedroAgenda
+  , insert reading pedroAgenda == Nothing
+  , conflicts dinnerSaul pedroAgenda                                             -- the same dinner in both agendas
+  , length (allPossibleSchedules reading pedroAgenda (mkDate 24 July 2027) (mkDate 24 July 2027)) == 95   -- Saturday, free all day: a start every 15 min from 00:00 to 23:30
+  , scheduleRepeatedEvent swim pedroAgenda (mkDate 19 July 2027) (mkDate 19 July 2027) == pedroAgenda
+  , scheduleRepeatedEvent swim saulAgenda (mkDate 19 July 2027) (mkDate 19 July 2027) /= saulAgenda   -- Saul has nothing at 8:00
+  , [length (searchEvents [Descript (Description "Sync"), When (mkDate 22 July 2027)] x) | x <- shared] == [1, 1]   -- placed on Thursday in both
+  , scheduleSharedEvent sync [pedroAgenda, saulAgenda] (mkDate 19 July 2027) (mkDate 21 July 2027) == [pedroAgenda, saulAgenda] -- no common day
+  ]
+  where
+    shared = scheduleSharedEvent sync [pedroAgenda, saulAgenda] (mkDate 19 July 2027) (mkDate 23 July 2027)
+
+-- Test: and checks   -- True
